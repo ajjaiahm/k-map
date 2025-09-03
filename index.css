@@ -3,6 +3,7 @@ body {
   background: #0f172a;
   color: #fff;
   padding: 20px;
+  margin: 0;
 }
 .app {
   max-width: 900px;
@@ -62,6 +63,7 @@ button {
   border: 1px solid #334155;
   cursor: pointer;
   font-weight: 600;
+  transition: transform 0.2s ease;
 }
 .cell:hover {
   transform: translateY(-3px);
@@ -110,10 +112,88 @@ button {
   font-size: 15px;
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
   min-height: 36px;
+  word-wrap: break-word;
 }
 .hint {
   text-align: center;
   color: #9aa7c7;
   font-size: 13px;
   margin-top: 6px;
+}
+
+/* 🌐 Mobile Responsive Styles */
+@media (max-width: 600px) {
+  body {
+    padding: 12px;
+  }
+
+  h2 {
+    font-size: 20px;
+    margin-bottom: 20px;
+  }
+
+  .controls {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+
+  input,
+  select,
+  button {
+    width: 100%;
+    font-size: 15px;
+    padding: 10px;
+  }
+
+  .map-wrap {
+    margin-left: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .grid {
+    gap: 4px;
+    grid-template-columns: repeat(auto-fit, minmax(40px, 1fr)) !important;
+  }
+
+  .cell {
+    width: 40px;
+    height: 40px;
+    font-size: 14px;
+  }
+
+  .labels-row {
+    flex-direction: row;
+    justify-content: center;
+    margin-right: 0;
+    gap: 6px;
+    margin-top: 8px;
+    order: 2;
+  }
+
+  .labels-col {
+    display: flex;
+    justify-content: center;
+    margin: 10px 0;
+    gap: 6px;
+  }
+
+  .labels-row > div,
+  .labels-col > div {
+    width: 36px;
+    font-size: 12px;
+    padding: 3px 0;
+  }
+
+  .expr {
+    font-size: 14px;
+    padding: 10px;
+  }
+
+  .hint {
+    font-size: 12px;
+    margin-top: 10px;
+  }
 }
