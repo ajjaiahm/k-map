@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>K-Map Solver</title>
+    <link rel="stylesheet" href="index.css" />
+  </head>
+  <body>
+    <div class="app">
+      <h2>Karnaugh Map Solver</h2>
+      <div class="controls">
+        <label>
+          Vars:
+          <select id="vars">
+            <option value="2">2</option>
+            <option value="3">3</option>
+            <option value="4" selected>4</option>
+          </select>
+        </label>
+        <label>
+          Minterms:
+          <input id="minterms" placeholder="e.g. 0,1,2,5,7,8" />
+        </label>
+        <button id="apply">Apply</button>
+        <button id="solve">Simplify</button>
+        <button id="clear">Clear</button>
+      </div>
+
+      <div style="display: flex; justify-content: center">
+        <div class="map-wrap">
+          <div class="labels-col" id="colLabels"></div>
+          <div style="display: flex">
+            <div class="labels-row" id="rowLabels"></div>
+            <div id="grid" class="grid"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="expr" id="expr">Output: Expression will appeared here</div>
+      <div class="hint">
+        Click a cell to cycle: 0 → 1 → x (don't-care) → 0. Use 'Apply' to mark
+        minterms from input.
+      </div>
+    </div>
+
+    <script>
+      const VARS = ["A", "B", "C", "D"];
+      const GRAY_ORDER = ["00", "01", "11", "10"];
+      let state = { n: 4, rows: 4, cols: 4, cells: [] };
+
+      const gridEl = document.getElementById("grid");
+      const rowLabelsEl = document.getElementById("rowLabels");
+      const colLabelsEl = document.getElementById("colLabels");
+      const exprEl = document.getElementById("expr");
+
+      function setup(n) {
+        state.n = n;
+        state.rows = n === 2 ? 2 : n === 3 ? 2 : 4;
+        state.cols = n === 2 ? 2 : n === 3 ? 4 : 4;
+        state.cells = Array(state.rows * state.cols).fill(0);
+        render();
+      }
+
+      function getRowColCodes(n) {
+        let rowBitsLen = n === 2 ? 1 : n === 3 ? 1 : 2;
+        let colBitsLen = n - rowBitsLen;
+        const rowCodes = rowBitsLen === 2 ? GRAY_ORDER : ["0", "1"];
+        const colCodes = colBitsLen === 2 ? GRAY_ORDER : ["0", "1"];
+        return { rowBitsLen, colBitsLen, rowCodes, colCodes };
+      }
+
+      function render() {
+        gridEl.innerHTML = "";
+        rowLabelsEl.innerHTML = "";
+        colLabelsEl.innerHTML = "";
+        gridEl.style.gridTemplateColumns = `repeat(${state.cols},52px)`;
+
+        const codes = getRowColCodes(state.n);
+        codes.rowCodes.forEach((rc) => {
+          const d = document.createElement("div");
+          d.textContent = rc;
+          rowLabelsEl.appendChild(d);
+        });
+        codes.colCodes.forEach((cc) => {
+          const d = document.createElement("div");
+          d.textContent = cc;
+          colLabelsEl.appendChild(d);
+        });
+
+        for (let r = 0; r < state.rows; r++) {
+          for (let c = 0; c < state.cols; c++) {
+            const idx = r * state.cols + c;
+            const el = document.createElement("div");
+            el.className = "cell";
+            el.dataset.idx = idx;
+            el.title = `cell ${idx}`;
+            const v = state.cells[idx];
+            el.textContent = v === 1 ? "1" : v === 2 ? "x" : "0";
+            if (v === 1) el.classList.add("one");
+            if (v === 2) el.classList.add("x");
+            el.onclick = () => {
+              state.cells[idx] = (state.cells[idx] + 1) % 3;
+              render();
+            };
+            gridEl.appendChild(el);
+          }
+        }
+      }
+
+      function indexToBits(idx) {
+        const r = Math.floor(idx / state.cols);
+        const c = idx % state.cols;
+        const { rowCodes, colCodes } = getRowColCodes(state.n);
+        const row = rowCodes[r];
+        const col = colCodes[c];
+        const combined = (row + col).slice(0, state.n);
+        return combined.split("");
+      }
+
+      function mintermToIndex(m) {
+        if (!Number.isInteger(m) || m < 0) return -1;
+        const max = (1 << state.n) - 1;
+        if (m > max) return -1;
+        const bits = m.toString(2).padStart(state.n, "0");
+        const { rowBitsLen, colBitsLen, rowCodes, colCodes } = getRowColCodes(
+          state.n
+        );
+        const rowBits = bits.slice(0, rowBitsLen);
+        const colBits = bits.slice(rowBitsLen);
+        const r = rowCodes.indexOf(rowBits);
+        const c = colCodes.indexOf(colBits);
+        if (r === -1 || c === -1) return -1;
+        return r * state.cols + c;
+      }
+
+      function indexToMinterm(idx) {
+        const bits = indexToBits(idx).join("");
+        return parseInt(bits, 2);
+      }
+
+      function findAllGroups() {
+        const rows = state.rows,
+          cols = state.cols;
+        const grid = state.cells;
+        const total = rows * cols;
+        const sizes = [];
+        for (let s = 1; s <= total; s *= 2) sizes.push(s);
+        const groups = [];
+        const seen = new Set();
+
+        function isPow2(x) {
+          return (x & (x - 1)) === 0;
+        }
+
+        for (let sizeIdx = sizes.length - 1; sizeIdx >= 0; sizeIdx--) {
+          const size = sizes[sizeIdx];
+          for (let h = 1; h <= rows; h *= 2) {
+            if (size % h !== 0) continue;
+            const w = size / h;
+            if (!isPow2(w) || w > cols) continue;
+            for (let r0 = 0; r0 < rows; r0++) {
+              for (let c0 = 0; c0 < cols; c0++) {
+                let indices = [];
+                let hasOne = false;
+                let valid = true;
+                for (let i = 0; i < h; i++) {
+                  for (let j = 0; j < w; j++) {
+                    const r = (r0 + i) % rows;
+                    const c = (c0 + j) % cols;
+                    const idx = r * cols + c;
+                    const val = grid[idx];
+                    if (val === 0) {
+                      valid = false;
+                      break;
+                    }
+                    if (val === 1) hasOne = true;
+                    indices.push(idx);
+                  }
+                  if (!valid) break;
+                }
+                if (!valid || !hasOne) continue;
+                const key = [...new Set(indices)]
+                  .sort((a, b) => a - b)
+                  .join(",");
+                if (seen.has(key)) continue;
+                seen.add(key);
+                groups.push({
+                  indices: key.split(",").map((x) => +x),
+                  size: indices.length,
+                });
+              }
+            }
+          }
+        }
+        return groups;
+      }
+
+      function selectGroups(groups) {
+        const ones = state.cells
+          .map((v, i) => (v === 1 ? i : -1))
+          .filter((i) => i >= 0);
+        if (ones.length === 0) return [];
+        const coverMap = new Map();
+        for (const o of ones) coverMap.set(o, []);
+        groups.forEach((g, gi) => {
+          const set = new Set(g.indices);
+          for (const o of ones) {
+            if (set.has(o)) coverMap.get(o).push(gi);
+          }
+        });
+
+        const selected = new Set();
+        const coveredOnes = new Set();
+
+        for (const [one, gidxs] of coverMap.entries()) {
+          if (gidxs.length === 1) {
+            selected.add(gidxs[0]);
+          }
+        }
+        function markCovered() {
+          coveredOnes.clear();
+          for (const gi of selected) {
+            for (const idx of groups[gi].indices) {
+              if (state.cells[idx] === 1) coveredOnes.add(idx);
+            }
+          }
+        }
+        markCovered();
+
+        const onesSet = new Set(ones);
+        while (true) {
+          const uncovered = [...onesSet].filter((x) => !coveredOnes.has(x));
+          if (uncovered.length === 0) break;
+          let bestGi = -1,
+            bestC = -1,
+            bestSize = -1;
+          groups.forEach((g, gi) => {
+            if (selected.has(gi)) return;
+            let c = 0;
+            for (const idx of g.indices) {
+              if (state.cells[idx] === 1 && !coveredOnes.has(idx)) c++;
+            }
+            if (c > bestC || (c === bestC && g.size > bestSize)) {
+              bestC = c;
+              bestGi = gi;
+              bestSize = g.size;
+            }
+          });
+          if (bestGi === -1) break;
+          selected.add(bestGi);
+          markCovered();
+        }
+
+        return [...selected].map((i) => groups[i]);
+      }
+
+      function groupToTerm(group) {
+        const n = state.n;
+        const bitsList = group.indices.map((idx) => indexToBits(idx));
+        const literals = [];
+        for (let j = 0; j < n; j++) {
+          const col = bitsList.map((b) => b[j]);
+          const allSame = col.every((x) => x === col[0]);
+          if (allSame) {
+            if (col[0] === "1") literals.push(VARS[j]);
+            else literals.push(VARS[j] + "'");
+          }
+        }
+        if (literals.length === 0) return "1";
+        return literals.join("");
+      }
+
+      function minimize() {
+        const ones = state.cells.some((v) => v === 1)
+          ? state.cells.map((v, i) => (v === 1 ? i : -1)).filter((i) => i >= 0)
+          : [];
+        if (ones.length === 0) {
+          exprEl.textContent = "0";
+          return;
+        }
+        const allOnes = state.cells.every((v) => v === 1 || v === 2);
+        if (allOnes) {
+          exprEl.textContent = "1";
+          return;
+        }
+
+        const groups = findAllGroups();
+        if (groups.length === 0) {
+          const terms = ones.map((i) => {
+            return indexToBits(i)
+              .map((b, j) => (b === "1" ? VARS[j] : VARS[j] + "'"))
+              .join("");
+          });
+          exprEl.textContent = terms.join(" + ");
+          return;
+        }
+        const chosen = selectGroups(groups);
+        const terms = [];
+        const seenTerms = new Set();
+        chosen.forEach((g) => {
+          const t = groupToTerm(g);
+          if (!seenTerms.has(t)) {
+            seenTerms.add(t);
+            terms.push(t);
+          }
+        });
+        if (terms.length === 0) exprEl.textContent = "0";
+        else exprEl.textContent = terms.join(" + ");
+      }
+      document.getElementById("apply").onclick = () => {
+        const raw = document.getElementById("minterms").value.trim();
+        if (!raw) {
+          state.cells.fill(0);
+          render();
+          return;
+        }
+        const nums = raw
+          .split(/[, ]+/)
+          .map((s) => parseInt(s, 10))
+          .filter((n) => !Number.isNaN(n));
+        state.cells.fill(0);
+        nums.forEach((n) => {
+          const idx = mintermToIndex(n);
+          if (idx >= 0 && idx < state.cells.length) state.cells[idx] = 1;
+        });
+        render();
+      };
+      document.getElementById("solve").onclick = () => minimize();
+      document.getElementById("clear").onclick = () => {
+        state.cells.fill(0);
+        render();
+        exprEl.textContent = "Output: Expression will appeared here";
+      };
+      document.getElementById("vars").onchange = (e) => {
+        setup(+e.target.value);
+        exprEl.textContent = "Output: Expression will appeared here";
+      };
+      setup(4);
+    </script>
+  </body>
+</html>
